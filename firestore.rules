@@ -1,0 +1,69 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // 관리자 목록: 최초 1명은 콘솔에서 직접 등록, 이후 관리자가 다른 관리자 추가 가능
+    match /admins/{uid} {
+      allow read: if isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // 배너: 누구나 읽기, 관리자만 쓰기
+    match /banners/{bannerId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // 제품: 누구나 읽기, 관리자만 생성/수정/삭제
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if isAdmin();
+
+      match /inquiries/{inquiryId} {
+        allow read: if true;
+        allow create: if isSignedIn();
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // 사용자 프로필: 본인만 쓰기, 로그인 사용자는 읽기(지도 표시를 위해)
+    match /users/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid == uid;
+      allow update: if isSignedIn() && request.auth.uid == uid;
+      allow delete: if false;
+
+      match /likes/{productId} {
+        allow read, write: if isSignedIn() && request.auth.uid == uid;
+      }
+    }
+
+    // 방명록: 누구나 읽기, 로그인 사용자 작성, 작성자 본인 또는 집주인만 삭제
+    match /guestbooks/{houseUid}/entries/{entryId} {
+      allow read: if true;
+      allow create: if isSignedIn() && request.resource.data.authorUid == request.auth.uid;
+      allow delete: if isSignedIn() &&
+        (resource.data.authorUid == request.auth.uid || request.auth.uid == houseUid);
+      allow update: if false;
+    }
+
+    // 통계: 로그인 사용자는 조회수 집계 목적 쓰기 가능, 읽기는 관리자만
+    match /appStats/{docId} {
+      allow read: if isAdmin();
+      allow write: if isSignedIn();
+    }
+    match /companyStats/{docId} {
+      allow read: if isAdmin();
+      allow write: if isSignedIn();
+    }
+  }
+}
